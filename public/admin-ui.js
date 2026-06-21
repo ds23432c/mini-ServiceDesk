@@ -36,31 +36,35 @@
   function syncAdminVisibility() {
     const adminNode = document.querySelector('.nav-item[data-page="admin"]');
     const ticketNode = document.querySelector('.nav-item[onclick="openCreateTicket()"]');
-    const clientNode = document.querySelector('.nav-item[onclick="openCreateClient()"]');
-    const agentNode = document.querySelector('.nav-item[onclick="openCreateAgent()"]');
     const topbarTicketButton = document.querySelector('.topbar-actions .btn.btn-primary');
     const authButton = document.getElementById('admin-auth-btn');
+    const adminQuickActions = document.getElementById('admin-quick-actions');
+    const adminManageSection = document.getElementById('admin-manage-section');
 
     const visible = isAuthed();
 
-    [ticketNode, clientNode, agentNode, topbarTicketButton].forEach(node => {
-      if (node) {
-        node.style.display = visible ? '' : 'none';
-      }
+    [ticketNode, topbarTicketButton].forEach(node => {
+      if (node) node.style.display = visible ? '' : 'none';
     });
 
-    if (adminNode) {
-      adminNode.style.display = visible ? '' : 'none';
-    }
+    if (adminNode) adminNode.style.display = visible ? '' : 'none';
+    if (adminQuickActions) adminQuickActions.style.display = visible ? '' : 'none';
+    if (adminManageSection) adminManageSection.style.display = visible ? '' : 'none';
 
     if (authButton) {
       authButton.textContent = visible ? 'Выйти' : 'Вход администратора';
     }
+
+    const cp = window.currentPage;
+    if (cp === 'clients' && window.renderClients) window.renderClients();
+    else if (cp === 'agents' && window.renderAgents) window.renderAgents();
   }
 
   function isAuthed() {
     return Boolean(state.token);
   }
+
+  window.isAdminAuthed = isAuthed;
 
   function authHeaders(extraHeaders = {}) {
     const headers = { ...extraHeaders };
@@ -268,6 +272,8 @@
         <button class="btn btn-primary" onclick="openCreateTicket()">Новая заявка</button>
         <button class="btn btn-secondary" onclick="openCreateClient()">Новый клиент</button>
         <button class="btn btn-secondary" onclick="openCreateAgent()">Новый агент</button>
+        <button class="btn btn-secondary" onclick="nav('clients')">Управление клиентами</button>
+        <button class="btn btn-secondary" onclick="nav('agents')">Управление агентами</button>
       </div>
     `;
 
