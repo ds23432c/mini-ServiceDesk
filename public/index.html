@@ -160,8 +160,15 @@ td{padding:11px 14px;vertical-align:middle}
   <div class="nav-item" data-page="admin" onclick="nav('admin', this)"><span class="ico">🛡️</span> Администрирование</div>
   <div class="nav-section">Быстрые действия</div>
   <div class="nav-item" onclick="openCreateTicket()"><span class="ico">➕</span> Новая заявка</div>
-  <div class="nav-item" onclick="openCreateClient()"><span class="ico">🏢</span> Новый клиент</div>
-  <div class="nav-item" onclick="openCreateAgent()"><span class="ico">👤</span> Новый агент</div>
+  <div id="admin-quick-actions" style="display:none">
+    <div class="nav-item" onclick="openCreateClient()"><span class="ico">🏢</span> Новый клиент</div>
+    <div class="nav-item" onclick="openCreateAgent()"><span class="ico">👤</span> Новый агент</div>
+  </div>
+  <div id="admin-manage-section" style="display:none">
+    <div class="nav-section">Управление</div>
+    <div class="nav-item" onclick="nav('clients', this)"><span class="ico">✏️</span> Клиенты</div>
+    <div class="nav-item" onclick="nav('agents', this)"><span class="ico">✏️</span> Агенты</div>
+  </div>
 </nav>
 
 <!-- Основная область -->
@@ -1224,29 +1231,80 @@ async function openCreateTicket() {
 
 async function renderClients() {
   const clients = await get('/clients');
-  const rows = clients.map(c => `
+  const isAdmin = typeof isAdminAuthed === 'function' && isAdminAuthed();
+  const adminActions = isAdmin
+    ? `<th>Действия</th>`
+    : '';
+  const rows = clients.map(c => {
+    const actions = isAdmin
+      ? `<td style="white-space:nowrap">
+           <button class="btn btn-secondary btn-sm" onclick="event.stopPropagation();openEditClient(${c.id})">Изменить</button>
+           <button class="btn btn-danger btn-sm" style="margin-left:4px" onclick="event.stopPropagation();deleteClient(${c.id})">Удалить</button>
+         </td>`
+      : '';
+    return `
     <tr>
-      <td style="font-weight:500">${c.name}</td>
-      <td style="font-size:12px;color:#6b7280">${c.email || '—'}</td>
-      <td style="font-size:12px;color:#6b7280">${c.phone || '—'}</td>
+      <td style="font-weight:500">${escapeHtml(c.name)}</td>
+      <td style="font-size:12px;color:#6b7280">${escapeHtml(c.email || '—')}</td>
+      <td style="font-size:12px;color:#6b7280">${escapeHtml(c.phone || '—')}</td>
       <td><span class="badge badge-${c.company_type === 'enterprise' ? 'critical' : c.company_type === 'smb' ? 'in_progress' : 'closed'}">${TYPE_RU[c.company_type]}</span></td>
       <td style="font-size:13px">${c.sla_hours}ч</td>
       <td style="font-size:13px">${c.ticket_count}</td>
-      <td><button class="btn btn-danger btn-sm" onclick="event.stopPropagation();deleteClient(${c.id})">Удалить</button></td>
-    </tr>`).join('');
+      ${actions}
+    </tr>`;
+  }).join('');
+
+  const addBtn = isAdmin
+    ? `<div style="display:flex;justify-content:flex-end;margin-bottom:14px"><button class="btn btn-primary" onclick="openCreateClient()">+ Новый клиент</button></div>`
+    : '';
 
   document.getElementById('page').innerHTML = `
-    <div style="display:flex;justify-content:flex-end;margin-bottom:14px">
-      <button class="btn btn-primary" onclick="openCreateClient()">+ Новый клиент</button>
-    </div>
+    ${addBtn}
     <div class="card" style="padding:0">
       <div class="table-wrap">
         <table>
-          <thead><tr><th>Название</th><th>Email</th><th>Телефон</th><th>Тип</th><th>SLA</th><th>Заявок</th><th></th></tr></thead>
-          <tbody>${rows || '<tr><td colspan="7"><div class="empty">Клиентов пока нет</div></td></tr>'}</tbody>
+          <thead><tr><th>Название</th><th>Email</th><th>Телефон</th><th>Тип</th><th>SLA</th><th>Заявок</th>${adminActions}</tr></thead>
+          <tbody>${rows || `<tr><td colspan="${isAdmin ? 7 : 6}"><div class="empty">Клиентов пока нет</div></td></tr>`}</tbody>
         </table>
       </div>
     </div>`;
+}
+
+async function openEditClient(id) {
+  const clients = await get('/clients');
+  const c = clients.find(x => x.id === id);
+  if (!c) return;
+  showModal('Редактировать клиента', `
+    <div class="form-row">
+      <div class="form-group"><label>Название компании *</label><input id="cn" value="${escapeHtml(c.name)}"></div>
+      <div class="form-group"><label>Тип</label>
+        <select id="ctype">
+          <option value="smb"${c.company_type==='smb'?' selected':''}>СМБ</option>
+          <option value="enterprise"${c.company_type==='enterprise'?' selected':''}>Корпоративный</option>
+          <option value="starter"${c.company_type==='starter'?' selected':''}>Стартовый</option>
+        </select>
+      </div>
+    </div>
+    <div class="form-row">
+      <div class="form-group"><label>Электронная почта</label><input id="ce" type="email" value="${escapeHtml(c.email || '')}"></div>
+      <div class="form-group"><label>Телефон</label><input id="cp" value="${escapeHtml(c.phone || '')}"></div>
+    </div>
+    <div class="form-group"><label>SLA (часов)</label><input id="csla" type="number" value="${c.sla_hours}" min="1"></div>`,
+    async () => {
+      const name = document.getElementById('cn').value.trim();
+      if (!name) { toast('Введите название', false); return; }
+      await put('/clients/' + id, {
+        name,
+        email: document.getElementById('ce').value,
+        phone: document.getElementById('cp').value,
+        company_type: document.getElementById('ctype').value,
+        sla_hours: +document.getElementById('csla').value
+      });
+      toast('Клиент обновлён');
+      closeModal();
+      renderClients();
+    }
+  );
 }
 
 async function openCreateClient() {
@@ -1292,26 +1350,74 @@ async function deleteClient(id) {
 
 async function renderAgents() {
   const users = await get('/users');
-  const rows = users.map(u => `
+  const isAdmin = typeof isAdminAuthed === 'function' && isAdminAuthed();
+  const adminActions = isAdmin ? `<th>Действия</th>` : '';
+  const rows = users.map(u => {
+    const actions = isAdmin
+      ? `<td style="white-space:nowrap">
+           <button class="btn btn-secondary btn-sm" onclick="event.stopPropagation();openEditAgent(${u.id})">Изменить</button>
+           <button class="btn btn-danger btn-sm" style="margin-left:4px" onclick="event.stopPropagation();deleteAgent(${u.id})">Удалить</button>
+         </td>`
+      : '';
+    return `
     <tr>
-      <td style="font-weight:500">${u.name}</td>
-      <td style="font-size:12px;color:#6b7280">${u.email}</td>
+      <td style="font-weight:500">${escapeHtml(u.name)}</td>
+      <td style="font-size:12px;color:#6b7280">${escapeHtml(u.email)}</td>
       <td><span class="badge badge-${u.role === 'admin' ? 'critical' : u.role === 'manager' ? 'in_progress' : 'new'}">${ROLE_RU[u.role]}</span></td>
       <td style="font-size:13px">${u.active_tickets}</td>
-    </tr>`).join('');
+      ${actions}
+    </tr>`;
+  }).join('');
+
+  const addBtn = isAdmin
+    ? `<div style="display:flex;justify-content:flex-end;margin-bottom:14px"><button class="btn btn-primary" onclick="openCreateAgent()">+ Новый агент</button></div>`
+    : '';
 
   document.getElementById('page').innerHTML = `
-    <div style="display:flex;justify-content:flex-end;margin-bottom:14px">
-      <button class="btn btn-primary" onclick="openCreateAgent()">+ Новый агент</button>
-    </div>
+    ${addBtn}
     <div class="card" style="padding:0">
       <div class="table-wrap">
         <table>
-          <thead><tr><th>Имя</th><th>Email</th><th>Роль</th><th>Активных заявок</th></tr></thead>
-          <tbody>${rows || '<tr><td colspan="4"><div class="empty">Агентов пока нет</div></td></tr>'}</tbody>
+          <thead><tr><th>Имя</th><th>Email</th><th>Роль</th><th>Активных заявок</th>${adminActions}</tr></thead>
+          <tbody>${rows || `<tr><td colspan="${isAdmin ? 5 : 4}"><div class="empty">Агентов пока нет</div></td></tr>`}</tbody>
         </table>
       </div>
     </div>`;
+}
+
+async function openEditAgent(id) {
+  const users = await get('/users');
+  const u = users.find(x => x.id === id);
+  if (!u) return;
+  showModal('Редактировать агента', `
+    <div class="form-row">
+      <div class="form-group"><label>Имя *</label><input id="an" value="${escapeHtml(u.name)}"></div>
+      <div class="form-group"><label>Роль</label>
+        <select id="ar">
+          <option value="agent"${u.role==='agent'?' selected':''}>Агент</option>
+          <option value="manager"${u.role==='manager'?' selected':''}>Менеджер</option>
+          <option value="admin"${u.role==='admin'?' selected':''}>Админ</option>
+        </select>
+      </div>
+    </div>
+    <div class="form-group"><label>Электронная почта *</label><input id="ae" type="email" value="${escapeHtml(u.email)}"></div>`,
+    async () => {
+      const name = document.getElementById('an').value.trim();
+      const email = document.getElementById('ae').value.trim();
+      if (!name || !email) { toast('Заполните все поля', false); return; }
+      await put('/users/' + id, {name, email, role: document.getElementById('ar').value});
+      toast('Агент обновлён');
+      closeModal();
+      renderAgents();
+    }
+  );
+}
+
+async function deleteAgent(id) {
+  if (!confirm('Удалить агента?')) return;
+  await del('/users/' + id);
+  toast('Удалено');
+  renderAgents();
 }
 
 async function openCreateAgent() {
